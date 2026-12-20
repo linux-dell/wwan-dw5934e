@@ -1,0 +1,40 @@
+name: Problem or test report
+description: Report a problem, or tell us whether it works on your Dell laptop
+body:
+  - type: checkboxes
+    attributes:
+      label: Before you post
+      options:
+        - label: This is a Dell laptop. Other brands are not supported.
+          required: true
+        - label: I removed personal data (IMEI, ICCID, phone number, host name) from anything I pasted.
+          required: true
+  - type: input
+    id: model
+    attributes:
+      label: Laptop model
+      placeholder: Dell Pro Max 18 Plus (MB18250)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does mobile broadband work after suspend and resume?
+      options:
+        - "Yes"
+        - "No"
+        - Not even after boot
+        - Not tested
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `sudo ./check.sh`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else?

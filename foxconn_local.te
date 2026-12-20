@@ -1,0 +1,31 @@
+module foxconn_local 1.2;
+
+# Lets ModemManager's FCC unlock hook run Foxconn's FoxFlss inside the
+# modemmanager_t domain. See README.md for the reasoning behind each rule.
+
+require {
+	attribute domain;
+	type modemmanager_t;
+	type dmidecode_exec_t;
+	type var_log_t;
+
+	class dir { add_name getattr open read search write };
+	class file { create execute execute_no_trans getattr map open read };
+	class cap_userns sys_ptrace;
+}
+
+# FoxFlss runs dmidecode through sh to identify the platform.
+allow modemmanager_t dmidecode_exec_t:file { execute execute_no_trans getattr map open read };
+
+# FoxFlss runs pgrep, which looks at /proc/<pid> of every process (read only).
+# procps-ng 4.0.6 (Fedora 45) opens those directories, which needs open and read.
+allow modemmanager_t domain:dir { getattr open read search };
+allow modemmanager_t domain:file { open read };
+
+# FoxFlss creates a log file in /var/log/FoxFlss/Log/.
+# (append is already allowed by the stock policy)
+allow modemmanager_t var_log_t:dir { add_name write };
+allow modemmanager_t var_log_t:file { create open read };
+
+# Side effect of pgrep. Not needed, so keep denying it, just without logging.
+dontaudit modemmanager_t domain:cap_userns sys_ptrace;
