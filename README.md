@@ -9,7 +9,10 @@ Everything needed to use the Dell DW5934e (Foxconn, Snapdragon X72, PCI ID
 > or the Fedora Project. Trademarks belong to their respective owners.
 
 ## Tested on
-- Dell Pro Max 18 Plus (MB18250) with DW5934e `105b:e11d`
+
+| Computer | Modem | Fedora | Result |
+|---|---|---|---|
+| Dell Pro Max 18 Plus (MB18250) | DW5934e `105b:e11d` | 45 | Works, see [Status](#status) for the limits |
 
 ## Why it does not work out of the box
 
@@ -36,9 +39,7 @@ is locked: at boot, after a modem reset, and after resume if needed.
 
 ## Status
 
-| Computer | Modem | Fedora | Result |
-|---|---|---|---|
-| Dell Pro Max 18 Plus (MB18250) | DW5934e `105b:e11d` | 45 | Works, with the limits below |
+What has been tested on the computer above.
 
 Open-source script, tested on firmware `FDE2.F0.0.0.1.2.OP.002`, apps version `062`:
 
