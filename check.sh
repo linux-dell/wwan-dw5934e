@@ -13,7 +13,21 @@ row "ModemManager" "$(mmcli --version 2>/dev/null | awk 'NR==1 {print $2}')"
 row "SELinux" "$(getenforce 2>/dev/null || echo 'not available')"
 row "Modem PCI ID" "$(find_modem || echo 'NOT FOUND')"
 
-if ! command -v selinuxenabled >/dev/null || ! selinuxenabled; then
+hook=$HOOK_DIR/$UNLOCK_ID
+if [[ -L $hook ]]; then method=foxflss
+elif [[ -f $hook && $(sha "$hook") == "$(sha "$UNLOCK_SCRIPT")" ]]; then method=oss
+elif [[ -f $hook ]]; then method=other
+else method=none; fi
+case $method in
+  oss) row "Unlock method" "open-source script" ;;
+  foxflss) row "Unlock method" "FoxFlss" ;;
+  other) row "Unlock method" "unknown script in $hook (not from this version)" ;;
+  none) row "Unlock method" "NONE for $UNLOCK_ID" ;;
+esac
+
+if [[ $method == oss ]]; then
+  have_mbim_bindings && row "libmbim for Python" "ok" || row "libmbim for Python" "MISSING"
+elif ! command -v selinuxenabled >/dev/null || ! selinuxenabled; then
   row "Policy module" "not needed, SELinux is off"
 elif [[ $EUID -eq 0 ]]; then
   row "Policy module" "$(semodule -lfull 2>/dev/null | awk -v m="$MODULE" '$2==m {print "loaded, priority " $1; f=1} END {if (!f) print "NOT LOADED"}')"
@@ -21,7 +35,7 @@ else
   row "Policy module" "unknown (run with sudo)"
 fi
 
-for entry in "${FILES[@]}"; do
+[[ $method == oss ]] || for entry in "${FILES[@]}"; do
   IFS='|' read -r want _ dst _ <<<"$entry"
   [[ $dst == */LICENSE ]] && continue
   if [[ ! -e $dst ]]; then s=MISSING
@@ -33,8 +47,12 @@ for entry in "${FILES[@]}"; do
   fi
   row "${dst##*/}" "$s"
 done
-id=$(find_modem) && row "Unlock hook" "$([[ -x $HOOK_DIR/$id ]] && echo "installed for $id" || echo "MISSING for $id")"
-row "Unlock service" "$(systemctl is-enabled FoxFlss.service 2>/dev/null || true), last result: $(systemctl show -P Result FoxFlss.service 2>/dev/null)"
+if [[ $method != oss ]]; then
+  id=$(find_modem) && row "Unlock hook" "$([[ -x $HOOK_DIR/$id ]] && echo "installed for $id" || echo "MISSING for $id")"
+  row "Unlock service" "$(systemctl is-enabled FoxFlss.service 2>/dev/null || true), last result: $(systemctl show -P Result FoxFlss.service 2>/dev/null)"
+elif systemctl is-enabled --quiet FoxFlss.service 2>/dev/null; then
+  row "Unlock service" "FoxFlss.service is still enabled, run uninstall.sh and install.sh again"
+fi
 row "WWAN switch" "$(nmcli radio wwan 2>/dev/null)"
 
 state=
@@ -70,11 +88,17 @@ lost=$(grep -cE 'mhi-pci-generic .*reset failed' <<<"$klog")
 # log mentions; a log without that comes from ModemManager's unlock hook.
 since=$(date -d "$(uptime -s)" +%s)
 ((loaded > since)) && since=$loaded
-unlocks=0 last_log=
-while IFS= read -r f; do
+unlocks=0 last_log= ok=0
+if [[ $method == oss ]]; then
+  runs=$(journalctl -b -q --no-pager -o cat -t dw5934e-fcc-unlock 2>/dev/null)
+  unlocks=$(grep -c . <<<"$runs")
+  [[ $(tail -n 1 <<<"$runs") == *"accepted by the modem"* ]] && ok=1
+else while IFS= read -r f; do
   grep -q 'Check_RF_SSKU' "$f" && continue
   unlocks=$((unlocks + 1)) last_log=$f
 done < <(find "$FOXFLSS_LOG_DIR" -type f -name '*.log' -newermt "@$since" 2>/dev/null | sort)
+  grep -q 'Unlock Fcc Success' "$last_log" 2>/dev/null && ok=1
+fi
 
 row "  SELinux denials" "$denials"
 row "  Resumes" "$resumes"
@@ -91,10 +115,12 @@ if ((denials > 0)); then
 elif ((lost > 0)) && [[ -z $state ]]; then
   echo "Result: MODEM LOST - it dropped off the PCIe bus. This is a separate problem,"
   echo "  not an SELinux denial. Reboot; see \"Known issues\" in the README."
+elif [[ $method == none || $method == other ]]; then
+  echo "Result: FAIL - no unlock script from this project is installed for $UNLOCK_ID."
 elif ((unlocks == 0)); then
   echo "Result: INCONCLUSIVE - ModemManager's unlock hook has not run since boot or since"
-  echo "  the policy was loaded, so the policy was not exercised. See \"Check\" in the README."
-elif ! grep -q 'Unlock Fcc Success' "$last_log" 2>/dev/null; then
+  echo "  the policy was loaded, so it was not tested. See \"Check\" in the README."
+elif ((!ok)); then
   echo "Result: FAIL - the last unlock did not succeed."
 elif [[ $state == registered || $state == connected ]]; then
   echo "Result: PASS - the unlock hook worked with no denials, and the modem is $state."

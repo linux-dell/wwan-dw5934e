@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the SELinux policy and the files that install.sh copied.
+# Removes the files that install.sh copied, and the SELinux policy if it was loaded.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 . ./common.sh
@@ -39,7 +39,7 @@ if [[ -f $DESTDIR$MANIFEST ]]; then
   done
   [[ -z $DESTDIR ]] && run systemctl daemon-reload
 else
-  echo "No files installed by install.sh were found; leaving FoxFlss alone."
+  echo "No files installed by install.sh were found; leaving any other unlock tool alone."
 fi
 
 if [[ -z $DESTDIR ]] && command -v semodule >/dev/null; then
@@ -47,4 +47,6 @@ if [[ -z $DESTDIR ]] && command -v semodule >/dev/null; then
   elif semodule -l | grep -qx "$MODULE"; then semodule -r "$MODULE"
   fi
 fi
-echo "Finished. Logs in /var/log/FoxFlss were kept."
+echo "Finished."
+[[ -d $DESTDIR/var/log/FoxFlss ]] && echo "Logs in /var/log/FoxFlss were kept."
+exit 0

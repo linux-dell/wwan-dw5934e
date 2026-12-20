@@ -1,6 +1,11 @@
 # Shared by install.sh, uninstall.sh and check.sh. Not meant to be run directly.
 # shellcheck shell=bash disable=SC2034
 
+# The open-source unlock script, installed as ModemManager's hook for this modem.
+UNLOCK_SCRIPT=dw5934e-fcc-unlock
+UNLOCK_ID=105b:e11d
+
+# Everything below is only used with --with-foxflss.
 MODULE=foxconn_local
 UPSTREAM=foxconn-pc/fii_linux
 UPSTREAM_VERSION=1.0.12
@@ -27,6 +32,11 @@ FILES=(
 FOXFLSS_DELL_SHA=2818a5af79a9f757c64ba6443f237536b104732cd4766655cd401271be04cee9
 
 HOOK_IDS=(105b:e0f5 105b:e0f9 105b:e11d)
+
+# Does the system Python have libmbim's GObject bindings?
+have_mbim_bindings() {
+  python3 -I -c 'import gi; gi.require_version("Mbim", "1.0"); from gi.repository import Mbim' 2>/dev/null
+}
 
 # dmidecode, semodule and others may not be in the PATH of a normal user.
 PATH=$PATH:/usr/sbin:/sbin

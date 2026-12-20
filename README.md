@@ -23,14 +23,16 @@ every two seconds (the typo is ModemManager's):
 Cannot power-up: sotware radio switch is OFF
 ```
 
-`install.sh` adds the missing parts:
+`install.sh` adds the missing unlock script. ModemManager runs it whenever the modem
+is locked: at boot, after a modem reset, and after resume if needed.
 
-| Part | What it does | Source |
+| | Default | `--with-foxflss` |
 |---|---|---|
-| FoxFlss and its RF data | Unlocks the modem and keeps its RF data up to date | Downloaded from Foxconn |
-| `FoxFlss.service` | Unlocks the modem at boot | Downloaded from Foxconn |
-| FCC unlock hook | Lets ModemManager unlock it later, for example after resume | Downloaded from Foxconn |
-| SELinux policy | Allows that hook to work where SELinux is enabled, skipped elsewhere | This repository |
+| Unlocks the modem with | `dw5934e-fcc-unlock` from this repository, open source | FoxFlss, closed source, downloaded from Foxconn |
+| Updates the RF data in the modem | No | Yes |
+| Boot service | None | `FoxFlss.service` |
+| SELinux policy | Not needed | Installed where SELinux is enabled |
+| Modems | DW5934e `105b:e11d` | Also DW5932e, untested |
 
 ## Status
 
@@ -38,16 +40,20 @@ Cannot power-up: sotware radio switch is OFF
 |---|---|---|---|
 | Dell Pro Max 18 Plus (MB18250) | DW5934e `105b:e11d` | 45 | Works, with the limits below |
 
-- Tested: unlock at boot, and unlock by ModemManager after a modem reset, with no
-  SELinux denials (policy 1.2).
-- Tested: running `install.sh` after removing everything it installs and a cold boot. The
-  modem was locked before, and online 12 seconds after starting the script.
-- Not tested: a brand new Fedora install, and the first RF data write. The test modem
-  already had current RF data.
-- Not seen yet: an unlock after a real resume. The modem stayed unlocked every time.
+Open-source script, tested on firmware `FDE2.F0.0.0.1.2.OP.002`, apps version `062`:
 
-The DW5932e (`105b:e0f5`, `105b:e0f9`) uses the same unlock tool, so this may work
-there too. It has not been tested.
+- Unlock by ModemManager after a modem reset: about one second after the modem
+  reported the lock, with SELinux enforcing, no extra policy and no denials.
+- Unlock at boot after a full power off, with FoxFlss and its service disabled.
+
+`--with-foxflss`, tested before the open-source script existed:
+
+- Unlock at boot and after a modem reset, no SELinux denials (policy 1.2).
+- `install.sh` after removing everything it installs and a cold boot: online 12 seconds
+  after starting the script.
+
+Not tested with either: a brand new Fedora install, and an unlock after a real resume
+(the modem stayed unlocked every time). Not tested with FoxFlss: the first RF data write.
 
 ## Install
 
@@ -58,23 +64,24 @@ lspci -nn -d 105b:e11d
 ```
 
 > [!IMPORTANT]
-> **Closed-source software that runs as root.** The script downloads FoxFlss 1.0.12 from
-> [Foxconn's repository](https://github.com/foxconn-pc/fii_linux), checks its SHA-256
-> and runs it as root. FoxFlss is closed source, and Foxconn has only verified it on
-> Ubuntu 22.04 and 24.04.
-
-> [!IMPORTANT]
-> **It can write to the modem.** FoxFlss can write RF data to the modem, and uninstalling
-> does not undo that. Do not turn the computer off while it runs; the first run can take
-> up to a minute.
+> **The unlock method is not from Dell or Foxconn.** It was found by studying Foxconn's
+> software, see [How it works](#how-it-works). ModemManager runs the script as root.
+> It is short and readable: [`dw5934e-fcc-unlock`](dw5934e-fcc-unlock).
 
 > [!CAUTION]
-> **Only tested on Fedora.** Apart from the SELinux policy, nothing here is specific to
-> Fedora, so it should also work on other distributions with systemd and a recent kernel
-> and ModemManager. Nobody has tried that yet. The script installs system files and runs
-> closed-source software as root, so on an unusual system it could break something. Make
-> a backup, run `./install.sh --dry-run` first, and continue at your own risk.
-> Immutable systems and NixOS do not work.
+> **Only tested on Fedora.** Nothing here is specific to Fedora, so it should also work
+> on other distributions with systemd and a recent kernel and ModemManager. Nobody has
+> tried that yet. The script installs a file that ModemManager runs as root, so on an
+> unusual system it could break something. Make a backup, run
+> `./install.sh --dry-run` first, and continue at your own risk. NixOS does not work.
+
+It needs ModemManager and libmbim's Python bindings:
+
+| Distribution | Packages |
+|---|---|
+| Fedora | `ModemManager python3-gobject libmbim` |
+| Debian, Ubuntu | `modemmanager python3-gi gir1.2-mbim-1.0` |
+| Arch | `modemmanager python-gobject libmbim` |
 
 Then:
 
@@ -84,6 +91,29 @@ cd wwan-dw5934e
 ./install.sh --dry-run    # optional: show what will happen
 sudo ./install.sh
 ```
+
+**Coming from an earlier version** that installed FoxFlss? Run `sudo ./uninstall.sh`
+first. `install.sh` stops and tells you if needed.
+
+### With FoxFlss instead
+
+Use FoxFlss if the modem's RF data may be out of date, or for a DW5932e:
+
+```
+sudo ./install.sh --with-foxflss
+```
+
+> [!IMPORTANT]
+> **Closed-source software that runs as root.** This downloads FoxFlss 1.0.12 from
+> [Foxconn's repository](https://github.com/foxconn-pc/fii_linux), checks its SHA-256
+> and runs it as root. Foxconn has only verified it on Ubuntu 22.04 and 24.04.
+> It also installs an [SELinux policy](#selinux-policy-for-foxflss) where SELinux is
+> enabled. Immutable systems do not work.
+
+> [!IMPORTANT]
+> **It can write to the modem.** FoxFlss can write RF data to the modem, and uninstalling
+> does not undo that. Do not turn the computer off while it runs; the first run can take
+> up to a minute.
 
 If FoxFlss is already set up, `sudo ./install.sh --policy-only` adds just the SELinux
 policy.
@@ -121,9 +151,9 @@ The modem may restart and take a minute to come back.
 sudo ./check.sh
 ```
 
-Right after a boot this can say `INCONCLUSIVE`: the boot service has unlocked the modem,
-and ModemManager's hook has not been needed yet. To test the hook as well,
-reset the modem. This drops the mobile connection for one to two minutes:
+It says `INCONCLUSIVE` if the unlock script has not run since boot. With FoxFlss that is
+normal right after a boot, because the boot service unlocks the modem. To test the
+script, reset the modem. This drops the mobile connection for one to two minutes:
 
 ```
 sudo mmcli -m any --reset
@@ -133,13 +163,13 @@ sudo ./check.sh
 
 | Result | Meaning |
 |---|---|
-| `PASS` | The unlock hook ran with no denials, and the modem is online |
-| `INCONCLUSIVE` | The unlock hook has not run yet, so nothing was tested |
+| `PASS` | The unlock script ran with no denials, and the modem is online |
+| `INCONCLUSIVE` | The unlock script has not run yet, so nothing was tested |
 | `MODEM LOST` | The modem dropped off the PCIe bus, see [Known issues](#known-issues) |
-| `FAIL` | Denials, a failed unlock, or a modem that is not online |
+| `FAIL` | No unlock script, denials, a failed unlock, or a modem that is not online |
 
-0 denials alone does not prove that the hook works. After a boot or resume the modem
-can take around 40 seconds to appear.
+The open-source script logs to the journal: `journalctl -b -t dw5934e-fcc-unlock`.
+After a boot or resume the modem can take around 40 seconds to appear.
 
 ## Known issues
 
@@ -152,10 +182,8 @@ mhi-pci-generic 0000:82:00.0: failed to resume device: -22
 mhi-pci-generic 0000:82:00.0: reset failed
 ```
 
-Seen three times on the test machine between July and December 2026, twice before
-policy version 1.1 was installed. The latest one had no SELinux denials. The cause is
-unknown and this project does not fix it. A reboot brought the
-modem back every time.
+Seen four times on the test machine between July and December 2026. The cause is unknown and this project does not fix it. A reboot brought the
+modem back every time; after a warm reboot, a full power off may be needed.
 
 ## Uninstall
 
@@ -163,10 +191,27 @@ modem back every time.
 sudo ./uninstall.sh
 ```
 
-This removes the policy and only the files `install.sh` copied. Mobile broadband will
-stop working again once the modem locks itself.
+This removes only the files `install.sh` copied, and the SELinux policy if it was
+loaded. Mobile broadband will stop working again once the modem locks itself.
 
 ## How it works
+
+ModemManager looks for an unlock script named after the modem's PCI ID, first in
+`/etc/ModemManager/fcc-unlock.d`, on every distribution. `install.sh` puts
+`dw5934e-fcc-unlock` there as `105b:e11d`.
+
+The script reads the firmware version and IMEI from the modem, computes an MD5 hash of
+them with a random salt and the value `FDE2`, and sends the result to Foxconn's FOXAP
+service. It talks to the modem through `mbim-proxy` with the system's libmbim, the same
+way ModemManager's own scripts use `qmicli`. It refuses to run on any other modem.
+
+The method was worked out by Wayne Hendricks from Foxconn's software and proposed for
+ModemManager in
+[!1492](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1492).
+`qmicli` can send this message from libqmi 1.40, which is not released yet. Once
+ModemManager and libqmi ship it, their own script should replace this one.
+
+### SELinux policy for FoxFlss
 
 FoxFlss is started in two ways:
 
@@ -184,9 +229,7 @@ fills up with denials like this one:
 avc: denied { getattr } comm="pgrep" scontext=system_u:system_r:modemmanager_t:s0 tcontext=system_u:system_r:kernel_t:s0 tclass=dir
 ```
 
-### What the policy allows
-
-`modemmanager_t` gains permission to:
+The policy lets `modemmanager_t`:
 
 - run `dmidecode`;
 - read the `/proc/<pid>` directories and files of **all** processes, such as their
@@ -194,14 +237,13 @@ avc: denied { getattr } comm="pgrep" scontext=system_u:system_r:modemmanager_t:s
 - create and read log files labelled `var_log_t`. FoxFlss only writes to
   `/var/log/FoxFlss`, but the label is shared with other logs.
 
-The rest of ModemManager's confinement stays in place.
+The rest of ModemManager's confinement stays in place. The open-source script needs
+none of this.
 
-### Why not use Foxconn's `mm-options.sh`?
-
-Upstream also ships a systemd drop-in that starts ModemManager through a script in
-`/opt`. According to the Fedora policy rules, ModemManager would then run as
-`unconfined_service_t`. That should hide the denials, but by dropping ModemManager's
-SELinux confinement altogether. This project does not install it.
+Upstream also ships a systemd drop-in, `mm-options.sh`, that starts ModemManager through
+a script in `/opt`. According to the Fedora policy rules, ModemManager would then run as
+`unconfined_service_t`, which hides the denials by dropping its confinement altogether.
+This project does not install it.
 
 ## Support
 
