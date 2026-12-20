@@ -1,0 +1,9 @@
+# Dell DW5934e (105b:e11d): do not let the kernel cut the modem's power (D3cold)
+# while it is idle. The modem sometimes fails to come back from runtime suspend and
+# drops off PCIe until a reboot. It can still sleep in D3hot.
+#
+# EXPERIMENTAL: not proven to prevent the dropouts yet. install.sh does not install it.
+# Install: sudo install -m 644 udev/80-wwan-no-d3cold.rules /etc/udev/rules.d/
+#          sudo restorecon /etc/udev/rules.d/80-wwan-no-d3cold.rules   (SELinux only)
+# Then reboot. Undo: delete the installed file and reboot.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x105b", ATTR{device}=="0xe11d", ATTR{d3cold_allowed}="0"
