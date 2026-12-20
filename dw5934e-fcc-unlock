@@ -1,0 +1,239 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT
+"""FCC unlock for the Dell DW5934e (Foxconn, Snapdragon X72, PCI 105b:e11d).
+
+ModemManager runs this as: 105b:e11d <D-Bus path> <port> [<port> ...]
+By hand:                   dw5934e-fcc-unlock --check wwan0mbim0   (reads only)
+
+It needs no closed-source program. It sends QMI messages through mbim-proxy with
+the system's libmbim, because the qmicli command for the FOXAP service needs
+libqmi 1.40. Once that is released, prefer ModemManager's own script.
+
+The method was worked out by Wayne Hendricks for the Foxconn T99W696:
+https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1492
+"""
+import hashlib
+import os
+import secrets
+import string
+import struct
+import sys
+import syslog
+
+SUPPORTED = {("0x105b", "0xe11d")}
+CTL, DMS, FOX, FOXAP = 0x00, 0x02, 0xE3, 0xE4
+MAGIC, MAGIC_NUMBER = "FDE2", 0x30
+MIN_APPS_VERSION = 47  # Foxconn's own tool does not use FOXAP below this
+TIMEOUT = 10  # seconds, per message
+
+
+class UnlockError(Exception):
+    pass
+
+
+def log(text, error=False):
+    print(text, file=sys.stderr if error else sys.stdout, flush=True)
+    syslog.syslog(syslog.LOG_ERR if error else syslog.LOG_INFO, text)
+
+
+# --- QMI encoding ---------------------------------------------------------
+
+def tlv(kind, value):
+    return struct.pack("<BH", kind, len(value)) + value
+
+
+def build(service, cid, transaction, message, tlvs=b""):
+    header = "<BBHH" if service == CTL else "<BHHH"
+    sdu = struct.pack(header, 0, transaction, message, len(tlvs)) + tlvs
+    return struct.pack("<BHBBB", 1, len(sdu) + 5, 0, service, cid) + sdu
+
+
+def parse(frame, service, cid, transaction, message):
+    """Checks that the frame answers our request and returns its TLVs."""
+    try:
+        marker, length, _, got_service, got_cid = struct.unpack_from("<BHBBB", frame)
+        header = "<BBHH" if service == CTL else "<BHHH"
+        _, got_transaction, got_message, size = struct.unpack_from(header, frame, 6)
+        body = frame[6 + struct.calcsize(header):]
+        if marker != 1 or length + 1 != len(frame) or size != len(body):
+            raise UnlockError("malformed reply from the modem")
+        if (got_service, got_cid, got_transaction, got_message) != \
+                (service, cid, transaction, message):
+            raise UnlockError("the modem answered a different request")
+        tlvs = {}
+        while body:
+            kind, size = struct.unpack_from("<BH", body)
+            if len(body) < 3 + size:
+                raise UnlockError("malformed reply from the modem")
+            tlvs[kind] = body[3:3 + size]
+            body = body[3 + size:]
+        result, code = struct.unpack("<HH", tlvs[0x02])
+    except (struct.error, KeyError):
+        raise UnlockError("malformed reply from the modem") from None
+    if result:
+        raise UnlockError(f"the modem refused message 0x{message:04x} on service "
+                          f"0x{service:02x}: QMI error {code}")
+    return tlvs
+
+
+class Qmi:
+    """QMI clients on top of send(frame) -> frame."""
+
+    def __init__(self, send):
+        self.send, self.transaction, self.clients = send, 0, {}
+
+    def call(self, service, message, tlvs=b"", cid=0):
+        self.transaction = self.transaction % 255 + 1
+        key = (service, cid, self.transaction, message)
+        return parse(self.send(build(*key, tlvs)), *key)
+
+    def request(self, service, message, tlvs=b""):
+        if service not in self.clients:
+            info = self.call(CTL, 0x0022, tlv(0x01, bytes([service]))).get(0x01, b"")
+            if len(info) != 2 or info[0] != service:
+                raise UnlockError(f"the modem has no service 0x{service:02x}")
+            self.clients[service] = info[1]
+        return self.call(service, message, tlvs, self.clients[service])
+
+    def release(self):
+        for service, cid in self.clients.items():
+            try:
+                self.call(CTL, 0x0023, tlv(0x01, bytes([service, cid])))
+            except UnlockError as e:
+                log(f"could not release a QMI client: {e}", error=True)
+        self.clients = {}
+
+
+# --- the unlock -----------------------------------------------------------
+
+def text(tlvs, kind, what):
+    value = tlvs.get(kind, b"").rstrip(b"\0").decode("ascii", "replace")
+    if not value:
+        raise UnlockError(f"could not read the {what}")
+    return value
+
+
+def firmware(qmi):
+    mcfg = text(qmi.request(FOX, 0x555E, tlv(0x01, b"\x00")), 0x01, "firmware version")
+    apps = text(qmi.request(FOX, 0x555E, tlv(0x01, b"\x02")), 0x01, "apps version")
+    return mcfg, apps
+
+
+def authentication(mcfg, apps, imei, salt):
+    # the last two dot-separated fields of the firmware version are not used
+    data = mcfg.rsplit(".", 2)[0] + apps + imei + salt + MAGIC
+    return salt + hashlib.md5(data.encode(), usedforsecurity=False).hexdigest()
+
+
+def unlock(qmi):
+    mcfg, apps = firmware(qmi)
+    if apps.isdigit() and int(apps) < MIN_APPS_VERSION:
+        raise UnlockError(f"firmware apps version {apps} is too old for this method")
+    imei = text(qmi.request(DMS, 0x0025), 0x11, "IMEI")
+    salt = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(4))
+    answer = authentication(mcfg, apps, imei, salt)
+    # Sent once. ModemManager decides whether to try again.
+    qmi.request(FOXAP, 0x5571,
+                tlv(0x01, answer.encode()) + tlv(0x02, bytes([MAGIC_NUMBER])))
+
+
+# --- transport ------------------------------------------------------------
+
+class MbimProxy:
+    """Sends QMI frames to the modem through mbim-proxy, which ModemManager uses too."""
+
+    def __init__(self, port):
+        try:
+            import gi
+            gi.require_version("Mbim", "1.0")
+            from gi.repository import Gio, GLib, Mbim
+        except (ImportError, ValueError) as e:
+            raise UnlockError(f"the Python bindings for libmbim are missing: {e}") from None
+        self.GLib, self.Mbim = GLib, Mbim
+        result = self.wait(lambda done: Mbim.Device.new(
+            Gio.File.new_for_path(f"/dev/{port}"), None, done))
+        self.device = self.finish(lambda: Mbim.Device.new_finish(result))
+        result = self.wait(lambda done: self.device.open_full(
+            Mbim.DeviceOpenFlags.PROXY, TIMEOUT, None, done))
+        self.finish(lambda: self.device.open_full_finish(result))
+
+    def wait(self, start):
+        loop, results = self.GLib.MainLoop(), []
+
+        def done(_source, result, *_):
+            results.append(result)
+            loop.quit()
+        start(done)
+        loop.run()
+        return results[0]
+
+    def finish(self, call):
+        try:
+            return call()
+        except self.GLib.Error as e:
+            raise UnlockError(e.message) from None
+
+    def send(self, frame):
+        message = self.Mbim.Message.qmi_msg_set_new(list(frame))
+        result = self.wait(lambda done: self.device.command(message, TIMEOUT, None, done))
+
+        def read():
+            reply = self.device.command_finish(result)
+            reply.response_get_result(self.Mbim.MessageType.COMMAND_DONE)
+            return bytes(reply.qmi_msg_response_parse()[1])
+        return self.finish(read)
+
+    def close(self):
+        result = self.wait(lambda done: self.device.close(TIMEOUT, None, done))
+        self.finish(lambda: self.device.close_finish(result))
+
+
+def read(path):
+    try:
+        with open(path, encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def find_port(ports):
+    """Returns the MBIM port that belongs to a supported modem."""
+    for port in ports:
+        node = f"/sys/class/wwan/{port}"
+        if "/" in port or read(f"{node}/type") != "MBIM":
+            continue
+        path = os.path.realpath(node)
+        while len(path) > len("/sys/devices"):
+            if (read(f"{path}/vendor"), read(f"{path}/device")) in SUPPORTED:
+                return port
+            path = os.path.dirname(path)
+    raise UnlockError("no MBIM port of a supported modem (105b:e11d)")
+
+
+def main(args):
+    if len(args) < 2 or (args[0].startswith("-") and args[0] != "--check"):
+        print(__doc__, file=sys.stderr)
+        return 1
+    syslog.openlog("dw5934e-fcc-unlock")
+    try:
+        proxy = MbimProxy(find_port(args[1:]))
+        try:
+            qmi = Qmi(proxy.send)
+            try:
+                if args[0] == "--check":
+                    print("firmware {}, apps {}".format(*firmware(qmi)))
+                else:
+                    unlock(qmi)
+                    log("FCC unlock accepted by the modem")
+            finally:
+                qmi.release()
+        finally:
+            proxy.close()
+    except UnlockError as e:
+        log(f"FCC unlock failed: {e}", error=True)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
