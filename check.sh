@@ -63,18 +63,16 @@ alog=$(journalctl -b -q --no-pager -o short-unix _TRANSPORT=audit 2>/dev/null)
 loaded=$(awk '/ MAC_POLICY_LOAD / {t=int($1)} END {print t+0}' <<<"$alog")
 denials=$(awk -v t="$loaded" '$1 >= t && /denied/ && /scontext=[^ ]*:modemmanager_t/ {n++} END {print n+0}' <<<"$alog")
 resumes=$(grep -c 'PM: suspend exit' <<<"$klog")
-lost=$(grep -cE 'mhi-pci-generic .*(failed to resume device|reset failed)' <<<"$klog")
+# "failed to resume device" alone is not fatal, the driver often recovers from it.
+lost=$(grep -cE 'mhi-pci-generic .*reset failed' <<<"$klog")
 
-# FoxFlss writes one log per run. Any log newer than the boot-time run by
-# FoxFlss.service comes from ModemManager's unlock hook.
-boot=$(date -d "$(uptime -s)" +%s)
-service=$(systemctl show --timestamp=unix -P ExecMainExitTimestamp FoxFlss.service 2>/dev/null)
-service=${service#@}
-[[ $service =~ ^[0-9]+$ ]] || service=0
-since=$((service + 1 > boot ? service + 1 : boot))
+# FoxFlss writes one log per run. FoxFlss.service also checks the RF data, which the
+# log mentions; a log without that comes from ModemManager's unlock hook.
+since=$(date -d "$(uptime -s)" +%s)
 ((loaded > since)) && since=$loaded
 unlocks=0 last_log=
 while IFS= read -r f; do
+  grep -q 'Check_RF_SSKU' "$f" && continue
   unlocks=$((unlocks + 1)) last_log=$f
 done < <(find "$FOXFLSS_LOG_DIR" -type f -name '*.log' -newermt "@$since" 2>/dev/null | sort)
 

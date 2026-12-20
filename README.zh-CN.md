@@ -8,7 +8,11 @@
 
 ## 为什么装好系统后不能用
 
-模块出厂时射频是锁定的（FCC 锁），需要由电脑上的软件解锁。Fedora 自带内核驱动和 ModemManager，但没有这款模块的解锁脚本，所以移动网络一直不可用，尽管 `mmcli -L` 可能会列出模块。
+模块出厂时射频是锁定的（FCC 锁），需要由电脑上的软件解锁。Fedora 自带内核驱动和 ModemManager，但没有这款模块的解锁脚本，所以移动网络一直不可用，尽管 `mmcli -L` 可能会列出模块，GNOME 里也可能看得到它。这时日志里每两秒会重复出现这一行（拼写错误是 ModemManager 自带的）：
+
+```
+Cannot power-up: sotware radio switch is OFF
+```
 
 `install.sh` 会补齐缺少的部分：
 
@@ -26,7 +30,8 @@
 | Dell Pro Max 18 Plus（MB18250） | DW5934e `105b:e11d` | 45 | 可用，限制见下 |
 
 - 已测试：开机解锁；重置模块后由 ModemManager 解锁，没有 SELinux 拦截（1.2 版策略）。
-- **尚未测试：** 在全新安装的 Fedora 上运行 `install.sh`。测试机上的 FoxFlss 是在有这个脚本之前手动安装的。
+- 已测试：删除脚本安装的全部内容并冷启动后，运行 `install.sh`。运行前模块是锁定的，开始运行 12 秒后联网。
+- 尚未测试：真正全新安装的 Fedora，以及首次写入射频数据（测试机的模块里已经是最新数据）。
 - 尚未遇到：真实唤醒后需要解锁的情况。目前每次唤醒，模块都保持着解锁状态。
 
 DW5932e（`105b:e0f5`、`105b:e0f9`）使用同一个解锁工具，可能也适用，但没有测试过。
@@ -68,7 +73,7 @@ sudo ./install.sh
    mmcli -m any
    ```
 
-2. 在 GNOME 的 **设置 → 移动网络** 里配置连接，或者在终端里用运营商提供的 APN 配置：
+2. 等约一分钟。GNOME 通常会根据 SIM 卡自动选好 APN 并联网。如果没有，在 **设置 → 移动网络** 里选择或添加 APN，或者在终端里配置：
 
    ```
    nmcli connection add type gsm ifname '*' con-name mobile apn 你的APN
@@ -89,11 +94,11 @@ sudo mmcli -m any --set-primary-sim-slot=1    # 或 2
 sudo ./check.sh
 ```
 
-刚开机时通常显示 `INCONCLUSIVE`：模块已由开机服务解锁，还没有用到 ModemManager 的解锁脚本。想连同这个脚本一起测试，可以重置模块，移动网络会中断约一分钟：
+刚开机时可能显示 `INCONCLUSIVE`：模块已由开机服务解锁，还没有用到 ModemManager 的解锁脚本。想连同这个脚本一起测试，可以重置模块，移动网络会中断一到两分钟：
 
 ```
 sudo mmcli -m any --reset
-sleep 60
+sleep 120
 sudo ./check.sh
 ```
 

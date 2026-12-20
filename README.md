@@ -12,8 +12,13 @@ Everything needed to use the Dell DW5934e (Foxconn, Snapdragon X72, PCI ID
 
 The modem ships with its radio locked (FCC lock), and software on the computer has to
 unlock it. Fedora includes the kernel driver and ModemManager, but no unlock script for
-this modem. Mobile broadband therefore stays unavailable, even though `mmcli -L` may
-list the modem.
+this modem. Mobile broadband therefore stays unavailable, even though
+`mmcli -L` may list the modem and GNOME may show it. The journal then repeats this line
+every two seconds (the typo is ModemManager's):
+
+```
+Cannot power-up: sotware radio switch is OFF
+```
 
 `install.sh` adds the missing parts:
 
@@ -32,8 +37,10 @@ list the modem.
 
 - Tested: unlock at boot, and unlock by ModemManager after a modem reset, with no
   SELinux denials (policy 1.2).
-- **Not tested yet:** running `install.sh` on a clean Fedora install. FoxFlss was set up
-  by hand on the test machine before this script existed.
+- Tested: running `install.sh` after removing everything it installs and a cold boot. The
+  modem was locked before, and online 12 seconds after starting the script.
+- Not tested: a brand new Fedora install, and the first RF data write. The test modem
+  already had current RF data.
 - Not seen yet: an unlock after a real resume. The modem stayed unlocked every time.
 
 The DW5932e (`105b:e0f5`, `105b:e0f9`) uses the same unlock tool, so this may work
@@ -87,8 +94,9 @@ policy.
    mmcli -m any
    ```
 
-2. Set up the connection in GNOME under **Settings → Mobile Network**, or in a terminal
-   with the APN from your carrier:
+2. Wait about a minute. GNOME normally picks the APN for your SIM card by itself and
+   connects. If it does not, choose or add the APN under **Settings → Mobile Network**,
+   or use a terminal:
 
    ```
    nmcli connection add type gsm ifname '*' con-name mobile apn YOUR_APN
@@ -110,13 +118,13 @@ The modem may restart and take a minute to come back.
 sudo ./check.sh
 ```
 
-Right after a boot this normally says `INCONCLUSIVE`: the modem was unlocked by the boot
-service, and ModemManager's hook has not been needed yet. To test the hook as well,
-reset the modem. This drops the mobile connection for about a minute:
+Right after a boot this can say `INCONCLUSIVE`: the boot service has unlocked the modem,
+and ModemManager's hook has not been needed yet. To test the hook as well,
+reset the modem. This drops the mobile connection for one to two minutes:
 
 ```
 sudo mmcli -m any --reset
-sleep 60
+sleep 120
 sudo ./check.sh
 ```
 
