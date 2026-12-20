@@ -8,6 +8,9 @@ Everything needed to use the Dell DW5934e (Foxconn, Snapdragon X72, PCI ID
 > Unofficial community project. Not affiliated with or endorsed by Dell, Foxconn
 > or the Fedora Project. Trademarks belong to their respective owners.
 
+## Tested on
+- Dell Pro Max 18 Plus (MB18250) with DW5934e `105b:e11d`
+
 ## Why it does not work out of the box
 
 The modem ships with its radio locked (FCC lock), and software on the computer has to
