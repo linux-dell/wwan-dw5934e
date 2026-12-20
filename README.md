@@ -259,6 +259,11 @@ This project does not install it.
 - Maintained for Dell laptops I own and have tested, listed above.
 - Other Dell models and other distributions may work. Reports are welcome, fixes are not
   guaranteed.
+- A Dell laptop with a different modem: if the code here can support it as well, I will
+  consider adding it. If it needs a different solution, it may get its own repository
+  in [linux-dell](https://github.com/linux-dell), but only if someone who owns that
+  hardware is willing to maintain it. Please start in
+  [Discussions](https://github.com/linux-dell/wwan-dw5934e/discussions).
 - Other brands are not maintained here, but a laptop from another brand may have the same
   or a similar modem. Results, questions and fixes for those are welcome in
   [Discussions](https://github.com/linux-dell/wwan-dw5934e/discussions), which other
