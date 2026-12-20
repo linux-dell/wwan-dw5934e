@@ -181,7 +181,7 @@ ModemManager 会按模块的 PCI ID 寻找解锁脚本，在所有发行版上�
 
 - 只维护我自己拥有并测试过的 Dell 笔记本。
 - 其他 Dell 机型和其他发行版可能适用，欢迎反馈，但不保证修复。
-- 其他品牌不提供支持，相关 issue 会直接关闭，欢迎自行 fork。
+- 其他品牌不在维护范围内，但它们可能用着相同或类似的模块。相关的测试结果、问题和修复，欢迎发到 [Discussions](https://github.com/linux-dell/wwan-dw5934e/discussions)，方便其他用户参考；issue 只用于上面的 Dell 笔记本。
 - 业余项目，不承诺回复时间。
 
 ## 许可证

@@ -5,7 +5,7 @@ body:
     attributes:
       label: Before you post
       options:
-        - label: This is a Dell laptop. Other brands are not supported.
+        - label: This is a Dell laptop with a DW5934e or DW5932e. For other laptops or modems, please post in [Discussions](https://github.com/linux-dell/wwan-dw5934e/discussions) instead.
           required: true
         - label: I removed personal data (IMEI, ICCID, phone number, host name) from anything I pasted.
           required: true

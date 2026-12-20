@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Other laptops or modems
+    url: https://github.com/linux-dell/wwan-dw5934e/discussions
+    about: Not a Dell, or a different modem? Results, questions and fixes are welcome in Discussions.
