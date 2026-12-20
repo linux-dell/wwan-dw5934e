@@ -26,16 +26,24 @@ every two seconds (the typo is ModemManager's):
 Cannot power-up: sotware radio switch is OFF
 ```
 
-`install.sh` adds the missing unlock script. ModemManager runs it whenever the modem
-is locked: at boot, after a modem reset, and after resume if needed.
+This project offers two ways to unlock it. Both work; you install one of them.
 
-| | Default | `--with-foxflss` |
+1. **Open-source script, the default.** The simplest way: one short script, nothing
+   else. It is based on Wayne Hendricks' analysis of Foxconn's software (see
+   [How it works](#how-it-works)), and this project wrote and tested it for the DW5934e.
+2. **Dell's Ubuntu method, `--with-foxflss`.** What Dell's Ubuntu OEM image uses:
+   Foxconn's FoxFlss tool and its boot service, ported to Fedora with an SELinux policy.
+
+Either way, the modem is unlocked whenever it locks itself: at boot, after a modem
+reset, and after resume if needed.
+
+| | Open-source script (default) | Dell's Ubuntu method (`--with-foxflss`) |
 |---|---|---|
 | Unlocks the modem with | `dw5934e-fcc-unlock` from this repository, open source | FoxFlss, closed source, downloaded from Foxconn |
 | Updates the RF data in the modem | No | Yes |
 | Boot service | None | `FoxFlss.service` |
 | SELinux policy | Not needed | Installed where SELinux is enabled |
-| Modems | DW5934e `105b:e11d` | Also DW5932e, untested |
+| Modems it works with | Only the DW5934e (`105b:e11d`), tested | DW5934e (`105b:e11d`), tested; DW5932e (`105b:e0f5`, `105b:e0f9`), may work but untested |
 
 ## Status
 
@@ -96,7 +104,7 @@ sudo ./install.sh
 **Coming from an earlier version** that installed FoxFlss? Run `sudo ./uninstall.sh`
 first. `install.sh` stops and tells you if needed.
 
-### With FoxFlss instead
+### Dell's Ubuntu method instead
 
 Use FoxFlss if the modem's RF data may be out of date, or for a DW5932e:
 

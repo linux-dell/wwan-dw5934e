@@ -20,15 +20,20 @@
 Cannot power-up: sotware radio switch is OFF
 ```
 
-`install.sh` 会补上缺少的解锁脚本。每当模块处于锁定状态，ModemManager 都会运行它：开机时、重置模块后，以及必要时唤醒后。
+本项目提供两种解锁办法，都能用，安装其中一种即可。
 
-| | 默认 | `--with-foxflss` |
+1. **开源脚本，默认。** 最简单的办法：只有一个很短的脚本，不需要别的。它基于 Wayne Hendricks 对 Foxconn 软件的分析（见下方“工作原理”），由本项目编写并在 DW5934e 上测试。
+2. **Dell Ubuntu 方案，`--with-foxflss`。** Dell 的 Ubuntu OEM 镜像所用的办法：Foxconn 的 FoxFlss 工具和它的开机服务，并加上 SELinux 策略移植到 Fedora。
+
+无论哪种，模块每次锁定后都会被解锁：开机时、重置模块后，以及必要时唤醒后。
+
+| | 开源脚本（默认） | Dell Ubuntu 方案（`--with-foxflss`） |
 |---|---|---|
 | 解锁工具 | 本仓库的 `dw5934e-fcc-unlock`，开源 | FoxFlss，闭源，从 Foxconn 下载 |
 | 更新模块里的射频数据 | 不会 | 会 |
 | 开机服务 | 无 | `FoxFlss.service` |
 | SELinux 策略 | 不需要 | 开启 SELinux 时安装 |
-| 支持的模块 | DW5934e `105b:e11d` | 还包括 DW5932e，未测试 |
+| 适用的模块 | 只有 DW5934e（`105b:e11d`），已测试 | DW5934e（`105b:e11d`），已测试；DW5932e（`105b:e0f5`、`105b:e0f9`），可能适用，未测试 |
 
 ## 状态
 
@@ -79,7 +84,7 @@ sudo ./install.sh
 
 **用旧版本装过 FoxFlss？** 先运行 `sudo ./uninstall.sh`。需要时 `install.sh` 会停下来提示你。
 
-### 改用 FoxFlss
+### 改用 Dell Ubuntu 方案
 
 如果模块里的射频数据可能过旧，或者模块是 DW5932e，可以改用 FoxFlss：
 
