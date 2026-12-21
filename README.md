@@ -58,6 +58,9 @@ Open-source script, tested on firmware `FDE2.F0.0.0.1.2.OP.002`, apps version `0
   after a cold boot (2 of 2) and after a modem reset (10 of 10), in about 4 seconds.
   Before the script waited for the radio, the first attempt after a reset failed
   6 of 6 times.
+- On an installed Fedora 45, after a full power off: online at the first attempt, about 3
+  seconds after the unlock (1 of 1). Before, the first attempt failed at 4 of
+  4 boots, and it took 9 to 13 seconds.
 
 `--with-foxflss`, tested before the open-source script existed:
 
@@ -130,6 +133,9 @@ sudo ./install.sh --with-foxflss
 
 If FoxFlss is already set up, `sudo ./install.sh --policy-only` adds just the SELinux
 policy.
+
+To update from an older version of this project, run `sudo ./install.sh --force`. It
+replaces the old unlock script and keeps a `.bak` copy.
 
 ## Connect
 
@@ -205,6 +211,31 @@ Seen five times on the test machine between July and December 2026, one of them 
 Fedora Live while connected and idle. The cause is unknown and this project does not fix
 it. A reboot brought the modem back the first four times; after a warm reboot, a full
 power off may be needed.
+
+**Shutting down waits 45 seconds for ModemManager.** This is a bug in ModemManager 1.24.2,
+not in the unlock script. When the service stops, systemd also stops its helper
+`mbim-proxy` straight away. ModemManager loses the connection to the modem, detects the
+modem again and waits for it until systemd kills it. The journal then shows:
+
+```
+ModemManager[1481]: <wrn> shutdown failed: timeout waiting for sleep preparation to complete
+systemd[1]: ModemManager.service: State 'stop-sigterm' timed out. Aborting.
+```
+
+It is fixed in ModemManager's development version
+([!1484](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1484)).
+Until a release includes that, add the same setting yourself:
+
+```
+sudo mkdir -p /etc/systemd/system/ModemManager.service.d
+printf '[Service]\nKillMode=mixed\n' | sudo tee /etc/systemd/system/ModemManager.service.d/killmode.conf
+sudo systemctl daemon-reload
+```
+
+On the test machine, stopping ModemManager while connected went from 45 seconds to less
+than 0.1 seconds, also in a real shutdown. `install.sh` does not add this setting, and
+`uninstall.sh` does not remove it. To undo it, delete `killmode.conf` and run
+`sudo systemctl daemon-reload`.
 
 ## Uninstall
 

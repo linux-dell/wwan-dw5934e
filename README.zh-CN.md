@@ -44,6 +44,7 @@ Cannot power-up: sotware radio switch is OFF
 - 重置模块后由 ModemManager 解锁：模块报告锁定后约 1 秒解锁。SELinux 为强制模式，没有额外策略，也没有拦截。
 - 完全关机后开机解锁，此时 FoxFlss 和它的服务都已停用。
 - 在 Fedora 45 Live 上，SELinux 为强制模式且没有拦截：冷开机后（2 次中 2 次）和重置模块后（10 次中 10 次），第一次尝试就能联网，约需 4 秒。脚本加入等待之前，重置模块后的第一次尝试 6 次全部失败。
+- 在已安装的 Fedora 45 上，完全关机后再开机：第一次尝试就能联网，解锁后约 3 秒（1 次中 1 次）。以前 4 次开机，第一次尝试全部失败，需要 9 到 13 秒。
 
 `--with-foxflss`，在有开源脚本之前测试：
 
@@ -101,6 +102,8 @@ sudo ./install.sh --with-foxflss
 
 已经装好 FoxFlss 的，用 `sudo ./install.sh --policy-only` 只安装 SELinux 策略。
 
+从本项目的旧版本更新时，运行 `sudo ./install.sh --force`。它会替换旧的解锁脚本，并保留一份 `.bak` 备份。
+
 ## 联网
 
 1. 打开移动网络，确认能看到模块：
@@ -154,6 +157,23 @@ sudo ./check.sh
 **模块有时会消失，直到下次开机。** 它没能从 PCIe 省电状态恢复，内核重置也失败，日志中会出现 `Resuming from non M3 state (SYS ERROR)` 和 `reset failed`。
 
 测试机在 2026 年 7 月至 12 月间出现过五次，其中一次是在 Fedora Live 上，当时已联网、处于空闲状态。原因未知，本项目不能修复。前四次都在重启后恢复；普通重启不行时，可能需要完全关机再开机。
+
+**关机时要等 ModemManager 45 秒。** 这是 ModemManager 1.24.2 的问题，与解锁脚本无关。服务停止时，systemd 会同时立即结束它的助手程序 `mbim-proxy`。ModemManager 因此失去与模块的连接，又重新识别一次模块，然后一直等待，直到被 systemd 强制结束。日志中会出现：
+
+```
+ModemManager[1481]: <wrn> shutdown failed: timeout waiting for sleep preparation to complete
+systemd[1]: ModemManager.service: State 'stop-sigterm' timed out. Aborting.
+```
+
+ModemManager 的开发版已经修复（[!1484](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1484)）。在正式版包含这个修复之前，可以自己加上同样的设置：
+
+```
+sudo mkdir -p /etc/systemd/system/ModemManager.service.d
+printf '[Service]\nKillMode=mixed\n' | sudo tee /etc/systemd/system/ModemManager.service.d/killmode.conf
+sudo systemctl daemon-reload
+```
+
+在测试机上，联网状态下停止 ModemManager 的时间从 45 秒降到不足 0.1 秒，真实关机时也一样。`install.sh` 不会添加这个设置，`uninstall.sh` 也不会删除它。要撤销，删除 `killmode.conf`，再运行 `sudo systemctl daemon-reload`。
 
 ## 卸载
 
