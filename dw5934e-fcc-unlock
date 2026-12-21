@@ -19,12 +19,17 @@ import string
 import struct
 import sys
 import syslog
+import time
 
 SUPPORTED = {("0x105b", "0xe11d")}
 CTL, DMS, FOX, FOXAP = 0x00, 0x02, 0xE3, 0xE4
 MAGIC, MAGIC_NUMBER = "FDE2", 0x30
 MIN_APPS_VERSION = 47  # Foxconn's own tool does not use FOXAP below this
 TIMEOUT = 10  # seconds, per message
+# After the unlock the modem turns its radio on by itself. ModemManager also asks for
+# that as soon as this script exits, and too early the modem answers "Busy" after 9
+# seconds. ModemManager stops scripts that run for more than 5 seconds.
+SETTLE_TIME = 3
 
 
 class UnlockError(Exception):
@@ -232,6 +237,8 @@ def main(args):
     except UnlockError as e:
         log(f"FCC unlock failed: {e}", error=True)
         return 2
+    if args[0] != "--check":
+        time.sleep(SETTLE_TIME)
     return 0
 
 
