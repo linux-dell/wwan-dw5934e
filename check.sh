@@ -111,7 +111,11 @@ journalctl -b -q --no-pager -o short-iso _COMM=ModemManager + _TRANSPORT=kernel 
 
 echo
 if ((denials > 0)); then
-  echo "Result: FAIL - SELinux is still blocking ModemManager."
+  if [[ $(getenforce 2>/dev/null) == Permissive ]]; then
+    echo "Result: FAIL - SELinux would block ModemManager in enforcing mode."
+  else
+    echo "Result: FAIL - SELinux is still blocking ModemManager."
+  fi
 elif ((lost > 0)) && [[ -z $state ]]; then
   echo "Result: MODEM LOST - it dropped off the PCIe bus. This is a separate problem,"
   echo "  not an SELinux denial. Reboot; see \"Known issues\" in the README."
