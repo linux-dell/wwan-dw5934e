@@ -54,6 +54,10 @@ Open-source script, tested on firmware `FDE2.F0.0.0.1.2.OP.002`, apps version `0
 - Unlock by ModemManager after a modem reset: about one second after the modem
   reported the lock, with SELinux enforcing, no extra policy and no denials.
 - Unlock at boot after a full power off, with FoxFlss and its service disabled.
+- On Fedora 45 Live, with SELinux enforcing and no denials: online at the first attempt
+  after a cold boot (2 of 2) and after a modem reset (10 of 10), in about 4 seconds.
+  Before the script waited for the radio, the first attempt after a reset failed
+  6 of 6 times.
 
 `--with-foxflss`, tested before the open-source script existed:
 
@@ -145,14 +149,20 @@ policy.
    nmcli connection up mobile
    ```
 
-**SIM card not found?** The modem has more than one SIM slot, and the active one may be
-empty or the eSIM. `mmcli -m any` lists the slots. To switch:
+3. Still not connected? Turn mobile broadband off and on, so that ModemManager tries
+   again:
 
-```
-sudo mmcli -m any --set-primary-sim-slot=1    # or 2
-```
+   ```
+   nmcli radio wwan off
+   nmcli radio wwan on
+   ```
 
-The modem may restart and take a minute to come back.
+**Slot 2 shown as active and empty?** On the test machine, GNOME Settings and `mmcli`
+always show this, although the SIM card in slot 1 is in use and works. The modem reports
+both slots as active, and ModemManager shows the last one. Slot 2 is the built-in eSIM.
+Choosing slot 1 there, or with `mmcli --set-primary-sim-slot=1`, fails for the same
+reason and is not needed. If the SIM card really is not found, turn the computer off and
+check that the card is seated properly.
 
 ## Check
 
@@ -191,8 +201,10 @@ mhi-pci-generic 0000:82:00.0: failed to resume device: -22
 mhi-pci-generic 0000:82:00.0: reset failed
 ```
 
-Seen four times on the test machine between July and December 2026. The cause is unknown and this project does not fix it. A reboot brought the
-modem back every time; after a warm reboot, a full power off may be needed.
+Seen five times on the test machine between July and December 2026, one of them on
+Fedora Live while connected and idle. The cause is unknown and this project does not fix
+it. A reboot brought the modem back the first four times; after a warm reboot, a full
+power off may be needed.
 
 ## Uninstall
 
@@ -219,6 +231,10 @@ ModemManager in
 [!1492](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1492).
 `qmicli` can send this message from libqmi 1.40, which is not released yet. Once
 ModemManager and libqmi ship it, their own script should replace this one.
+
+After the unlock the script waits 3 seconds before it exits. The modem turns its radio on
+by itself at that moment, and ModemManager asks for the same as soon as the script ends.
+Asked too early, the modem answers "Busy" and the first attempt to connect fails.
 
 ### SELinux policy for FoxFlss
 

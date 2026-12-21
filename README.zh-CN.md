@@ -43,6 +43,7 @@ Cannot power-up: sotware radio switch is OFF
 
 - 重置模块后由 ModemManager 解锁：模块报告锁定后约 1 秒解锁。SELinux 为强制模式，没有额外策略，也没有拦截。
 - 完全关机后开机解锁，此时 FoxFlss 和它的服务都已停用。
+- 在 Fedora 45 Live 上，SELinux 为强制模式且没有拦截：冷开机后（2 次中 2 次）和重置模块后（10 次中 10 次），第一次尝试就能联网，约需 4 秒。脚本加入等待之前，重置模块后的第一次尝试 6 次全部失败。
 
 `--with-foxflss`，在有开源脚本之前测试：
 
@@ -116,13 +117,14 @@ sudo ./install.sh --with-foxflss
    nmcli connection up mobile
    ```
 
-**找不到 SIM 卡？** 模块有不止一个 SIM 卡槽，当前使用的可能是空卡槽或 eSIM。`mmcli -m any` 会列出卡槽，用下面的命令切换：
+3. 还是连不上？把移动网络关掉再打开，让 ModemManager 重新尝试：
 
-```
-sudo mmcli -m any --set-primary-sim-slot=1    # 或 2
-```
+   ```
+   nmcli radio wwan off
+   nmcli radio wwan on
+   ```
 
-切换后模块可能会重启，要等一分钟左右。
+**显示正在使用卡槽 2，而且是空的？** 在测试机上，GNOME 设置和 `mmcli` 一直这样显示，但实际使用的是卡槽 1 里的 SIM 卡，能正常上网。模块报告两个卡槽都在使用，ModemManager 只显示最后一个。卡槽 2 是内置的 eSIM。在设置里或用 `mmcli --set-primary-sim-slot=1` 选择卡槽 1，会因为同样的原因失败，也没有必要。如果真的找不到 SIM 卡，请先关机，再检查卡有没有插好。
 
 ## 检查
 
@@ -151,7 +153,7 @@ sudo ./check.sh
 
 **模块有时会消失，直到下次开机。** 它没能从 PCIe 省电状态恢复，内核重置也失败，日志中会出现 `Resuming from non M3 state (SYS ERROR)` 和 `reset failed`。
 
-测试机在 2026 年 7 月至 12 月间出现过四次。原因未知，本项目不能修复。每次都在重启后恢复；普通重启不行时，可能需要完全关机再开机。
+测试机在 2026 年 7 月至 12 月间出现过五次，其中一次是在 Fedora Live 上，当时已联网、处于空闲状态。原因未知，本项目不能修复。前四次都在重启后恢复；普通重启不行时，可能需要完全关机再开机。
 
 ## 卸载
 
@@ -168,6 +170,8 @@ ModemManager 会按模块的 PCI ID 寻找解锁脚本，在所有发行版上�
 脚本从模块读取固件版本和 IMEI，加上随机盐值和 `FDE2` 算出 MD5，再把结果发给 Foxconn 的 FOXAP 服务。它通过 `mbim-proxy`，用系统自带的 libmbim 与模块通信，这和 ModemManager 自带脚本使用 `qmicli` 的方式相同。遇到其他型号的模块，它会拒绝运行。
 
 这个方法由 Wayne Hendricks 从 Foxconn 的软件中分析得出，并在 [!1492](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/merge_requests/1492) 中提交给 ModemManager。`qmicli` 要到 libqmi 1.40 才能发送这条消息，而它还没有发布。等 ModemManager 和 libqmi 正式提供后，应改用它们自带的脚本。
+
+解锁后，脚本会等 3 秒再退出。这时模块会自己打开射频，而脚本一结束，ModemManager 也会马上要求打开射频。如果要求得太早，模块会回复“Busy”，第一次连接就会失败。
 
 ### FoxFlss 的 SELinux 策略
 
